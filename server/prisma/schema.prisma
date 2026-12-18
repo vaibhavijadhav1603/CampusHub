@@ -66,21 +66,21 @@ model RefreshToken {
 }
 
 model Course {
-  id                String      @id @default(uuid())
-  instructorId      String
-  title             String
-  slug              String      @unique
-  description       String
-  category          String
-  level             CourseLevel @default(BEGINNER)
-  priceInPaise      Int         @default(0)
-  thumbnailUrl      String?
-  thumbnailPublicId String?
-  isPublished       Boolean     @default(false)
-  avgRating         Decimal     @default(0) @db.Decimal(3, 2)
-  ratingCount       Int         @default(0)
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  id           String      @id @default(uuid())
+  instructorId String
+  title        String
+  slug         String      @unique
+  description  String
+  category     String
+  level        CourseLevel @default(BEGINNER)
+  priceInPaise Int         @default(0)
+  thumbnailUrl String?
+  thumbnailKey String? // object key in storage, e.g. thumbnail/<userId>/<uuid>.jpg
+  isPublished  Boolean     @default(false)
+  avgRating    Decimal     @default(0) @db.Decimal(3, 2)
+  ratingCount  Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
 
   instructor  User         @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Cascade)
   sections    Section[]
@@ -109,15 +109,15 @@ model Section {
 }
 
 model Lecture {
-  id            String      @id @default(uuid())
-  sectionId     String
-  title         String
-  type          LectureType
-  mediaUrl      String?
-  mediaPublicId String?
-  durationSec   Int         @default(0)
-  position      Int
-  isPreview     Boolean     @default(false)
+  id          String      @id @default(uuid())
+  sectionId   String
+  title       String
+  type        LectureType
+  mediaUrl    String?
+  mediaKey    String? // object key in storage
+  durationSec Int         @default(0)
+  position    Int
+  isPreview   Boolean     @default(false)
 
   section  Section           @relation(fields: [sectionId], references: [id], onDelete: Cascade)
   progress LectureProgress[]

@@ -7,15 +7,20 @@ const media = require('./media.service');
 
 const router = Router();
 
-const signatureBody = z.object({ kind: z.enum(Object.keys(media.UPLOAD_RULES)) });
+const uploadUrlBody = z.object({
+  kind: z.enum(Object.keys(media.UPLOAD_RULES)),
+  fileName: z.string().trim().min(1).max(200),
+  contentType: z.string().min(1).max(100),
+  size: z.number().int().positive(),
+});
 
 router.post(
-  '/signature',
+  '/upload-url',
   authenticate,
   requireRole('INSTRUCTOR'),
-  validate({ body: signatureBody }),
-  (req, res) => {
-    res.json({ success: true, data: media.createUploadSignature(req.body.kind, req.user.id) });
+  validate({ body: uploadUrlBody }),
+  async (req, res) => {
+    res.json({ success: true, data: await media.createUploadUrl(req.user.id, req.body) });
   }
 );
 

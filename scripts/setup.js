@@ -1,6 +1,6 @@
 // One-command local setup: node scripts/setup.js  (or: npm run setup)
 // 1. creates .env files from the examples (with a random JWT secret)
-// 2. starts Postgres in Docker and waits until it is healthy
+// 2. starts Postgres + MinIO in Docker and waits until they are healthy
 // 3. applies migrations and seeds demo data
 const fs = require('fs');
 const path = require('path');
@@ -27,7 +27,7 @@ copyEnv('server', (s) =>
 );
 copyEnv('client');
 
-console.log('\n2/3 Starting PostgreSQL (Docker)');
+console.log('\n2/3 Starting PostgreSQL + MinIO (Docker)');
 run('docker compose up -d --wait');
 
 console.log('\n3/3 Database migrations + demo data');
@@ -35,4 +35,4 @@ run('npm run db:deploy -w server');
 run('npm run db:seed -w server');
 
 console.log('\nDone! Now run:  npm run dev');
-console.log('Then open http://localhost:5173');
+console.log('Then open http://localhost:5173  (stored files: http://localhost:9001)');

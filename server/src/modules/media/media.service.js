@@ -1,82 +1,80 @@
+const crypto = require('crypto');
+const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
+const { createPresignedPost } = require('@aws-sdk/s3-presigned-post');
 const env = require('../../config/env');
-const { cloudinary, isCloudinaryConfigured } = require('../../config/cloudinary');
+const { s3, publicUrl, ensureBucket } = require('../../config/storage');
 const ApiError = require('../../utils/ApiError');
 
-// What each kind of upload may contain. allowed_formats is part of the signature,
-// so Cloudinary itself rejects other formats - the browser can't change it.
-// Size limits are checked in the browser before uploading (Cloudinary's free plan
-// also caps a single upload at 100 MB).
+const MB = 1024 * 1024;
+
+// What each kind of upload may contain.
 const UPLOAD_RULES = {
   thumbnail: {
-    resourceType: 'image',
-    formats: ['jpg', 'jpeg', 'png', 'webp'],
-    maxBytes: 5 * 1024 * 1024,
+    extensions: ['jpg', 'jpeg', 'png', 'webp'],
+    contentTypes: ['image/jpeg', 'image/png', 'image/webp'],
+    maxBytes: 5 * MB,
   },
-  video: { resourceType: 'video', formats: ['mp4', 'webm', 'mov'], maxBytes: 100 * 1024 * 1024 },
-  // PDFs are uploaded as "raw" files: free Cloudinary accounts block PDF delivery
-  // when PDFs are stored as images.
-  pdf: { resourceType: 'raw', formats: ['pdf'], maxBytes: 20 * 1024 * 1024 },
+  video: {
+    extensions: ['mp4', 'webm', 'mov'],
+    contentTypes: ['video/mp4', 'video/webm', 'video/quicktime'],
+    maxBytes: 200 * MB,
+  },
+  pdf: { extensions: ['pdf'], contentTypes: ['application/pdf'], maxBytes: 20 * MB },
 };
 
-const resourceTypeFor = (lectureType) => (lectureType === 'PDF' ? 'raw' : 'video');
+// Presigned POST: the server signs an upload *policy* and the browser sends the
+// file straight to storage. The policy is enforced by MinIO/S3 itself:
+//   - the file is saved under exactly this key (the browser can't choose another path)
+//   - the size must be within content-length-range
+//   - the Content-Type must match
+// Big files never pass through our API, and the storage secret never leaves the server.
+async function createUploadUrl(userId, { kind, fileName, contentType, size }) {
+  const rule = UPLOAD_RULES[kind];
+  const ext = fileName.split('.').pop().toLowerCase();
 
-// Signed direct upload: the server signs the upload parameters with the API secret,
-// and the browser sends the file straight to Cloudinary. Big video files never pass
-// through our server, and the secret never leaves it.
-function createUploadSignature(kind, userId) {
-  if (!isCloudinaryConfigured) {
-    throw new ApiError(503, 'Media uploads are not configured (set CLOUDINARY_* in server/.env)');
+  if (!rule.extensions.includes(ext) || !rule.contentTypes.includes(contentType)) {
+    throw new ApiError(400, `Only ${rule.extensions.join(', ')} files are allowed`);
+  }
+  if (size > rule.maxBytes) {
+    throw new ApiError(400, `File is too large (max ${rule.maxBytes / MB} MB)`);
   }
 
-  const rule = UPLOAD_RULES[kind];
-  const timestamp = Math.round(Date.now() / 1000);
-  // Each instructor uploads into their own folder, e.g. campushub/video/<userId>.
-  const folder = `${env.CLOUDINARY_FOLDER}/${kind}/${userId}`;
+  // Random file name: no clashes, and users can't guess or overwrite each other's files.
+  const key = `${kind}/${userId}/${crypto.randomUUID()}.${ext}`;
 
-  // These exact params must be sent by the browser, or Cloudinary rejects the signature.
-  const paramsToSign = { timestamp, folder };
-  if (rule.resourceType !== 'raw') paramsToSign.allowed_formats = rule.formats.join(',');
+  await ensureBucket();
+  const { url, fields } = await createPresignedPost(s3, {
+    Bucket: env.S3_BUCKET,
+    Key: key,
+    Fields: { 'Content-Type': contentType },
+    Conditions: [
+      ['content-length-range', 1, rule.maxBytes],
+      ['eq', '$Content-Type', contentType],
+    ],
+    Expires: 10 * 60, // the signed policy is valid for 10 minutes
+  });
 
-  const signature = cloudinary.utils.api_sign_request(paramsToSign, env.CLOUDINARY_API_SECRET);
-
-  return {
-    signature,
-    timestamp,
-    folder,
-    allowedFormats: paramsToSign.allowed_formats ?? null,
-    apiKey: env.CLOUDINARY_API_KEY,
-    cloudName: env.CLOUDINARY_CLOUD_NAME,
-    resourceType: rule.resourceType,
-    maxBytes: rule.maxBytes,
-    acceptedFormats: rule.formats,
-    uploadUrl: `https://api.cloudinary.com/v1_1/${env.CLOUDINARY_CLOUD_NAME}/${rule.resourceType}/upload`,
-  };
+  return { uploadUrl: url, fields, key, fileUrl: publicUrl(key), maxBytes: rule.maxBytes };
 }
 
 // Stops a user from attaching (and later deleting) a file that isn't theirs:
-// the public_id must live inside campushub/<kind>/<theirUserId>/.
-function assertOwnFolder(publicId, userId) {
-  if (!publicId) return;
-  const [base, , owner] = publicId.split('/');
-  if (base !== env.CLOUDINARY_FOLDER || owner !== userId) {
+// the key must look like <kind>/<theirUserId>/<file>.
+function assertOwnFolder(key, userId) {
+  if (!key) return;
+  const parts = key.split('/');
+  if (parts.length !== 3 || !UPLOAD_RULES[parts[0]] || parts[1] !== userId) {
     throw new ApiError(400, 'Invalid media reference');
   }
 }
 
 // Best effort: a failed cleanup should never fail the user's request.
-async function deleteAsset(publicId, resourceType) {
-  if (!publicId || !isCloudinaryConfigured || env.NODE_ENV === 'test') return;
+async function deleteFile(key) {
+  if (!key) return;
   try {
-    await cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
+    await s3.send(new DeleteObjectCommand({ Bucket: env.S3_BUCKET, Key: key }));
   } catch (err) {
-    console.error(`Failed to delete Cloudinary asset ${publicId}:`, err.message);
+    console.error(`Failed to delete stored file ${key}:`, err.message);
   }
 }
 
-module.exports = {
-  UPLOAD_RULES,
-  resourceTypeFor,
-  createUploadSignature,
-  assertOwnFolder,
-  deleteAsset,
-};
+module.exports = { UPLOAD_RULES, createUploadUrl, assertOwnFolder, deleteFile };

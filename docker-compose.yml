@@ -17,5 +17,30 @@ services:
       timeout: 5s
       retries: 10
 
+  # S3-compatible object storage for thumbnails, videos and PDFs.
+  # The official minio/minio images are no longer published, so we use
+  # Chainguard's maintained build of the same MinIO server.
+  storage:
+    image: chainguard/minio:latest
+    container_name: campushub-storage
+    restart: unless-stopped
+    command: ['server', '/data', '--console-address', ':9001']
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-campushub}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-campushub-secret}
+      # Lets the healthcheck's `mc ready local` find the server.
+      MC_HOST_local: http://${MINIO_ROOT_USER:-campushub}:${MINIO_ROOT_PASSWORD:-campushub-secret}@localhost:9000
+    ports:
+      - '9000:9000' # S3 API (uploads + file URLs)
+      - '9001:9001' # web console: http://localhost:9001
+    volumes:
+      - storagedata:/data
+    healthcheck:
+      test: ['CMD', 'mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
 volumes:
   pgdata:
+  storagedata:

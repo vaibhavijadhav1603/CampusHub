@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { uploadToCloudinary } from '../api/media';
+import { uploadFile } from '../api/media';
 import { getErrorMessage } from '../api/axios';
 
 const ACCEPT = {
@@ -9,7 +9,7 @@ const ACCEPT = {
   pdf: 'application/pdf',
 };
 
-// Upload button with a progress bar. Calls onUploaded({ url, publicId, durationSec }).
+// Upload button with a progress bar. Calls onUploaded({ url, key, durationSec }).
 export default function FileUpload({ kind, label = 'Upload file', onUploaded, disabled }) {
   const inputRef = useRef(null);
   const [progress, setProgress] = useState(null);
@@ -21,12 +21,11 @@ export default function FileUpload({ kind, label = 'Upload file', onUploaded, di
 
     setProgress(0);
     try {
-      const result = await uploadToCloudinary(file, kind, setProgress);
+      const result = await uploadFile(file, kind, setProgress);
       await onUploaded(result);
       toast.success('Upload complete');
     } catch (err) {
-      const cloudinaryMsg = err.response?.data?.error?.message;
-      toast.error(cloudinaryMsg || getErrorMessage(err, 'Upload failed'));
+      toast.error(getErrorMessage(err, 'Upload failed'));
     } finally {
       setProgress(null);
     }

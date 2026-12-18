@@ -227,8 +227,8 @@ function LectureRow({ lecture, courseId }) {
                 ? 'Replace file'
                 : `Upload ${lecture.type === 'PDF' ? 'PDF' : 'video'}`
             }
-            onUploaded={({ url: secureUrl, publicId, durationSec }) =>
-              update.mutateAsync({ mediaUrl: secureUrl, mediaPublicId: publicId, durationSec })
+            onUploaded={({ url: fileUrl, key, durationSec }) =>
+              update.mutateAsync({ mediaUrl: fileUrl, mediaKey: key, durationSec })
             }
           />
         </div>
@@ -236,7 +236,7 @@ function LectureRow({ lecture, courseId }) {
           className="flex flex-1 gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            update.mutate({ mediaUrl: url, mediaPublicId: null }, { onSuccess: () => setUrl('') });
+            update.mutate({ mediaUrl: url, mediaKey: null }, { onSuccess: () => setUrl('') });
           }}
         >
           <input

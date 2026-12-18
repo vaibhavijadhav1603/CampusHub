@@ -36,7 +36,7 @@ const courseBody = z.object({
   level: z.enum(LEVELS).default('BEGINNER'),
   priceInPaise: price.default(0),
   thumbnailUrl: z.url().nullable().optional(),
-  thumbnailPublicId: z.string().max(255).nullable().optional(),
+  thumbnailKey: z.string().max(255).nullable().optional(),
 });
 
 const createCourseBody = courseBody;
@@ -58,7 +58,7 @@ const lectureBody = z.object({
   title: safeText(2, 160, 'Title'),
   type: z.enum(['VIDEO', 'PDF']),
   mediaUrl: z.url().nullable().optional(),
-  mediaPublicId: z.string().max(255).nullable().optional(),
+  mediaKey: z.string().max(255).nullable().optional(),
   durationSec: z
     .number()
     .int()

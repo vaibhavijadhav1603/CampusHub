@@ -44,26 +44,24 @@ async function deleteSection(sectionId, userId) {
   await getOwnedSection(sectionId, userId);
   const lectures = await prisma.lecture.findMany({ where: { sectionId } });
   await prisma.section.delete({ where: { id: sectionId } }); // cascades to lectures
-  await Promise.all(
-    lectures.map((l) => media.deleteAsset(l.mediaPublicId, media.resourceTypeFor(l.type)))
-  );
+  await Promise.all(lectures.map((l) => media.deleteFile(l.mediaKey)));
 }
 
 async function createLecture(sectionId, userId, data) {
   await getOwnedSection(sectionId, userId);
-  media.assertOwnFolder(data.mediaPublicId, userId);
+  media.assertOwnFolder(data.mediaKey, userId);
   const position = await nextPosition('lecture', { sectionId });
   return prisma.lecture.create({ data: { ...data, sectionId, position } });
 }
 
 async function updateLecture(lectureId, userId, data) {
   const existing = await getOwnedLecture(lectureId, userId);
-  media.assertOwnFolder(data.mediaPublicId, userId);
+  media.assertOwnFolder(data.mediaKey, userId);
   const lecture = await prisma.lecture.update({ where: { id: lectureId }, data });
 
-  // Media replaced -> delete the old file from Cloudinary.
-  if ('mediaPublicId' in data && existing.mediaPublicId !== data.mediaPublicId) {
-    await media.deleteAsset(existing.mediaPublicId, media.resourceTypeFor(existing.type));
+  // Media replaced -> delete the old file from storage.
+  if ('mediaKey' in data && existing.mediaKey !== data.mediaKey) {
+    await media.deleteFile(existing.mediaKey);
   }
   return lecture;
 }
@@ -71,7 +69,7 @@ async function updateLecture(lectureId, userId, data) {
 async function deleteLecture(lectureId, userId) {
   const lecture = await getOwnedLecture(lectureId, userId);
   await prisma.lecture.delete({ where: { id: lectureId } });
-  await media.deleteAsset(lecture.mediaPublicId, media.resourceTypeFor(lecture.type));
+  await media.deleteFile(lecture.mediaKey);
 }
 
 module.exports = {

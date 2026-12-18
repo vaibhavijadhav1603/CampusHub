@@ -7,7 +7,7 @@ const bcrypt = require('bcrypt');
 const prisma = new PrismaClient();
 const DEMO_PASSWORD = 'Password@123';
 
-// Public sample media so the player works without a Cloudinary account.
+// Public sample media hosted online, so seeded courses play without uploading anything.
 const SAMPLE_VIDEO = 'https://res.cloudinary.com/demo/video/upload/dog.mp4';
 const SAMPLE_PDF = 'https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf';
 const thumb = (seed) => `https://picsum.photos/seed/${seed}/640/360`;

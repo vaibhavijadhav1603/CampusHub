@@ -142,7 +142,7 @@ describe('GET /api/v1/courses/:slug', () => {
     expect(preview.mediaUrl).toEqual(expect.any(String));
     expect(locked.mediaUrl).toBeNull();
     expect(res.body.data.isEnrolled).toBe(false);
-    expect(res.body.data.thumbnailPublicId).toBeUndefined();
+    expect(res.body.data.thumbnailKey).toBeUndefined();
   });
 
   it('shows all media to enrolled students', async () => {

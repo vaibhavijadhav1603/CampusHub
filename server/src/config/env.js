@@ -19,14 +19,18 @@ const envSchema = z.object({
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   REFRESH_TOKEN_EXPIRES_DAYS: z.coerce.number().int().positive().default(7),
 
-  // Optional: features that need them return 503 until they are set.
+  // Optional: payments return 503 until these are set.
   RAZORPAY_KEY_ID: z.string().default(''),
   RAZORPAY_KEY_SECRET: z.string().default(''),
   RAZORPAY_WEBHOOK_SECRET: z.string().default(''),
-  CLOUDINARY_CLOUD_NAME: z.string().default(''),
-  CLOUDINARY_API_KEY: z.string().default(''),
-  CLOUDINARY_API_SECRET: z.string().default(''),
-  CLOUDINARY_FOLDER: z.string().default('campushub'),
+
+  // S3-compatible file storage (MinIO in docker-compose). Defaults match docker-compose.yml.
+  S3_ENDPOINT: z.url().default('http://localhost:9000'),
+  S3_PUBLIC_URL: z.string().default(''), // base URL browsers use to load files; defaults to S3_ENDPOINT
+  S3_REGION: z.string().default('us-east-1'),
+  S3_ACCESS_KEY: z.string().default('campushub'),
+  S3_SECRET_KEY: z.string().default('campushub-secret'),
+  S3_BUCKET: z.string().default('campushub'),
 });
 
 const parsed = envSchema.safeParse(process.env);

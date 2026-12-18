@@ -2,7 +2,7 @@
 
 A full-stack edtech platform. Instructors create and sell video/PDF courses, and students buy them with Razorpay, watch lectures, track progress and leave reviews. An admin can moderate courses.
 
-Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · Cloudinary**. It runs entirely on localhost.
+Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · MinIO (S3)**. It runs entirely on localhost.
 
 ---
 
@@ -19,7 +19,7 @@ Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · Cloudi
 **Instructors**
 
 - Four-step course wizard: details → thumbnail → sections & lectures → publish
-- Direct-to-Cloudinary uploads with a progress bar (signed, so the API secret stays on the server)
+- Uploads go straight from the browser to S3-compatible storage (MinIO) with a progress bar, using presigned POST policies
 - Dashboard with revenue, student count, average rating and a 6-month revenue chart
 
 **Admins**
@@ -32,7 +32,7 @@ Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · Cloudi
 - Server-side Razorpay signature verification, plus an **idempotent** webhook
 - Ratings recomputed **inside a transaction with a row lock**, so concurrent reviews can't produce a wrong average
 - Zod validation, a central error handler, helmet, a CORS whitelist and rate limiting
-- **60 Jest + Supertest tests** against a real (separate) Postgres test database
+- **65 Jest + Supertest tests** against real (separate) Postgres and MinIO test instances
 
 ## Tech stack
 
@@ -43,7 +43,7 @@ Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · Cloudi
 | Database | PostgreSQL 16 (Docker), Prisma ORM 6 with migrations                                     |
 | Auth     | JWT + rotating refresh tokens (httpOnly cookie), bcrypt                                  |
 | Payments | Razorpay Orders API + Checkout.js + webhook (test mode)                                  |
-| Media    | Cloudinary signed direct uploads                                                         |
+| Storage  | MinIO (S3-compatible, Docker) with presigned POST uploads via the AWS SDK v3             |
 | Testing  | Jest, Supertest                                                                          |
 
 ---
@@ -67,16 +67,21 @@ Open **http://localhost:5173**.
 | Instructor | ananya@campushub.dev, rahul@campushub.dev           |
 | Student    | priya@, arjun@, sneha@, karan@, meera@campushub.dev |
 
-### Optional: payments and uploads
+### File storage (MinIO): no account needed
 
-The app runs without these keys. Without them, "Buy" and "Upload" show a clear error, and you can still paste media URLs in the course wizard.
+Thumbnails, videos and PDFs are stored in **MinIO**, an S3-compatible storage server that `docker compose` starts next to Postgres. Uploads work out of the box.
 
-1. **Razorpay:** go to [dashboard.razorpay.com](https://dashboard.razorpay.com), switch to **Test Mode**, then API Keys. Put the keys in `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in `server/.env`. Pay with test card `4111 1111 1111 1111`, any future expiry, any CVV. You can also use test UPI `success@razorpay`.
-2. **Cloudinary:** go to [console.cloudinary.com](https://console.cloudinary.com), then Settings, then API Keys. Fill in `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`.
+- Browse stored files in the MinIO console at **http://localhost:9001** (user `campushub`, password `campushub-secret`).
+- Limits: images 5 MB (jpg/png/webp), videos 200 MB (mp4/webm/mov), PDFs 20 MB.
+- To use real AWS S3 instead, change the `S3_*` values in `server/.env`. No code changes are needed.
 
-Restart `npm run dev` after editing `.env`.
+### Optional: payments
 
-> **Port note:** Postgres is published on host port **5433** (not 5432), so it doesn't clash with a Postgres installed locally.
+Without Razorpay keys, "Buy" shows a clear "not configured" message. Free courses work fully.
+
+**Razorpay:** go to [dashboard.razorpay.com](https://dashboard.razorpay.com), switch to **Test Mode**, then API Keys. Put the keys in `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in `server/.env` and restart `npm run dev`. Pay with test card `4111 1111 1111 1111`, any future expiry, any CVV. You can also use test UPI `success@razorpay`.
+
+> **Ports:** Postgres 5433 (not 5432, so it doesn't clash with a Postgres installed locally), MinIO API 9000, MinIO console 9001.
 
 ### Scripts (run from the repo root)
 
@@ -108,13 +113,14 @@ flowchart LR
     end
 
     DB[(PostgreSQL<br/>via Prisma)]
-    CLD[(Cloudinary)]
+    S3[(MinIO<br/>S3-compatible storage)]
     RZPAPI[Razorpay API]
 
     UI -- "/api/v1 (Vite proxy)" --> MW --> R --> DB
     R --> EH
-    UI -- "1. get upload signature" --> R
-    UI -- "2. upload file directly" --> CLD
+    UI -- "1. ask for presigned upload" --> R
+    UI -- "2. upload file directly" --> S3
+    UI -- "3. load videos / PDFs" --> S3
     UI --> RZP --> RZPAPI
     R -- "create order" --> RZPAPI
     RZPAPI -. "webhook (signed)" .-> R
@@ -252,10 +258,10 @@ Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": 
 | POST           | `/courses/:id/sections`        | Owner                    | Add a section                                                             |
 | PATCH / DELETE | `/sections/:id`                | Owner                    | Rename / reorder / delete a section                                       |
 | POST           | `/sections/:id/lectures`       | Owner                    | Add a lecture                                                             |
-| PATCH / DELETE | `/lectures/:id`                | Owner                    | Update / delete a lecture (old media deleted from Cloudinary)             |
+| PATCH / DELETE | `/lectures/:id`                | Owner                    | Update / delete a lecture (old file deleted from storage)                 |
 | GET            | `/instructor/courses`          | Instructor               | My courses with enrollments and revenue                                   |
 | GET            | `/instructor/stats`            | Instructor               | Totals + 6-month revenue (SQL aggregates)                                 |
-| POST           | `/media/signature`             | Instructor               | Cloudinary upload signature (`kind`: thumbnail / video / pdf)             |
+| POST           | `/media/upload-url`            | Instructor               | Presigned upload to storage (`kind`, `fileName`, `contentType`, `size`)   |
 | POST           | `/courses/:id/enroll`          | Student                  | Enroll in a free course                                                   |
 | GET            | `/me/enrollments`              | Logged in                | My courses with progress %                                                |
 | POST / DELETE  | `/lectures/:id/complete`       | Enrolled                 | Mark / unmark a lecture complete                                          |
@@ -282,9 +288,10 @@ Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": 
 - **Payment fulfilment is idempotent.** `/verify` and the webhook can both run, in any order and even at the same time. `updateMany ... WHERE status != PAID` plus `INSERT ... ON CONFLICT DO NOTHING` gives exactly one PAID payment and one enrollment.
 - **The webhook uses the raw body.** The HMAC is computed over the exact bytes Razorpay sent, so the webhook route is mounted before `express.json()`. Signatures are compared with `crypto.timingSafeEqual` to avoid timing attacks.
 - **Rating recompute is transactional and row-locked.** `SELECT ... FOR UPDATE` on the course makes concurrent reviews take turns, so `avgRating` always matches the reviews table. There's a test that posts 4 reviews at once to prove it.
-- **Uploads go directly from the browser to Cloudinary, with a signature.** Large videos never pass through the API. The server signs `folder` and `allowed_formats`, and each instructor can only attach files from their own folder.
+- **Uploads go directly from the browser to storage with a presigned POST.** Large videos never pass through the API. The server signs a policy that pins the exact object key (a random UUID inside the instructor's own folder), the maximum size (`content-length-range`) and the `Content-Type`. **MinIO itself rejects** anything that breaks the policy, and the tests prove this with real uploads.
+- **MinIO instead of a cloud media service.** It speaks the Amazon S3 API, so the code uses the official AWS SDK. It needs no account, runs in Docker, and moving to real S3 later only means changing env values.
 - **Express 5.** Async route errors are forwarded to the error handler automatically, so there's no `try/catch` or `asyncHandler` wrapper in every route.
-- **Tests hit a real Postgres** (`campushub_test`) instead of mocks, so constraints, transactions and raw SQL are actually exercised. Only external services (Razorpay) are mocked.
+- **Tests hit a real Postgres** (`campushub_test`) instead of mocks, so constraints, transactions and raw SQL are actually exercised. Uploads go to a real MinIO test bucket. Only Razorpay is mocked.
 - **No N+1 queries.** List endpoints use a constant number of queries, whatever the row count. Set `LOG_QUERIES=true` in `server/.env` to see the SQL.
 
 ## Project structure
@@ -301,7 +308,7 @@ campushub-edtech/
 ├── server/
 │   ├── prisma/         # schema.prisma, migrations, seed.js
 │   ├── src/
-│   │   ├── config/     # env (Zod-validated), prisma, cloudinary, razorpay
+│   │   ├── config/     # env (Zod-validated), prisma, storage (S3/MinIO), razorpay
 │   │   ├── middleware/ # auth, requireRole, validate, rateLimit, errorHandler
 │   │   ├── modules/    # auth, courses, enrollments, payments, reviews, media, instructor, admin
 │   │   ├── utils/
@@ -309,7 +316,7 @@ campushub-edtech/
 │   │   └── server.js   # starts listening
 │   └── tests/          # Jest + Supertest
 ├── scripts/setup.js    # one-command local setup
-└── docker-compose.yml  # PostgreSQL 16
+└── docker-compose.yml  # PostgreSQL 16 + MinIO
 ```
 
 ## Screenshots

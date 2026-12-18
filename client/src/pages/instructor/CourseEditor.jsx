@@ -228,16 +228,14 @@ function ThumbnailStep({ course, onDone }) {
       <FileUpload
         kind="thumbnail"
         label={course.thumbnailUrl ? 'Replace image' : 'Upload image'}
-        onUploaded={({ url: secureUrl, publicId }) =>
-          mutation.mutateAsync({ thumbnailUrl: secureUrl, thumbnailPublicId: publicId })
+        onUploaded={({ url: fileUrl, key }) =>
+          mutation.mutateAsync({ thumbnailUrl: fileUrl, thumbnailKey: key })
         }
       />
       <p className="text-xs text-gray-500">JPG, PNG or WEBP, up to 5 MB. 16:9 looks best.</p>
 
       <details className="text-sm text-gray-600">
-        <summary className="cursor-pointer">
-          No Cloudinary account? Paste an image URL instead
-        </summary>
+        <summary className="cursor-pointer">Or paste an image URL instead</summary>
         <div className="mt-2 flex gap-2">
           <input
             className="input"
@@ -248,7 +246,7 @@ function ThumbnailStep({ course, onDone }) {
           <button
             className="btn-secondary"
             disabled={!url}
-            onClick={() => mutation.mutate({ thumbnailUrl: url, thumbnailPublicId: null })}
+            onClick={() => mutation.mutate({ thumbnailUrl: url, thumbnailKey: null })}
           >
             Use URL
           </button>

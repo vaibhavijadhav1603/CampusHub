@@ -120,7 +120,7 @@ async function getCourseBySlug(slug, viewer) {
   }));
 
   // eslint-disable-next-line no-unused-vars
-  const { thumbnailPublicId, ...publicFields } = course;
+  const { thumbnailKey, ...publicFields } = course;
   return serializeCourse({
     ...publicFields,
     sections,
@@ -148,7 +148,7 @@ async function getCourseForEditing(courseId, userId) {
 }
 
 async function createCourse(instructorId, data) {
-  media.assertOwnFolder(data.thumbnailPublicId, instructorId);
+  media.assertOwnFolder(data.thumbnailKey, instructorId);
   const slug = await uniqueCourseSlug(data.title);
   const course = await prisma.course.create({ data: { ...data, slug, instructorId } });
   return serializeCourse(course);
@@ -156,12 +156,12 @@ async function createCourse(instructorId, data) {
 
 async function updateCourse(courseId, userId, data) {
   const existing = await getOwnedCourse(courseId, userId);
-  media.assertOwnFolder(data.thumbnailPublicId, userId);
+  media.assertOwnFolder(data.thumbnailKey, userId);
   const course = await prisma.course.update({ where: { id: courseId }, data });
 
-  // Thumbnail replaced -> delete the old image from Cloudinary (best effort).
-  if ('thumbnailPublicId' in data && existing.thumbnailPublicId !== data.thumbnailPublicId) {
-    await media.deleteAsset(existing.thumbnailPublicId, 'image');
+  // Thumbnail replaced -> delete the old image from storage (best effort).
+  if ('thumbnailKey' in data && existing.thumbnailKey !== data.thumbnailKey) {
+    await media.deleteFile(existing.thumbnailKey);
   }
   return serializeCourse(course);
 }
@@ -183,8 +183,8 @@ async function deleteCourse(courseId, userId) {
 
   const lectures = course.sections.flatMap((s) => s.lectures);
   await Promise.all([
-    media.deleteAsset(course.thumbnailPublicId, 'image'),
-    ...lectures.map((l) => media.deleteAsset(l.mediaPublicId, media.resourceTypeFor(l.type))),
+    media.deleteFile(course.thumbnailKey),
+    ...lectures.map((l) => media.deleteFile(l.mediaKey)),
   ]);
 }
 

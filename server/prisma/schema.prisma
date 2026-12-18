@@ -1,5 +1,5 @@
-// Prisma schema: models are added in Phase 1.
-// Docs: https://pris.ly/d/prisma-schema
+// CampusHub data model.
+// Money is always stored as integer paise (₹1 = 100 paise) to avoid float rounding errors.
 
 generator client {
   provider = "prisma-client-js"
@@ -8,4 +8,178 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+enum CourseLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+enum LectureType {
+  VIDEO
+  PDF
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(STUDENT)
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+
+  refreshTokens RefreshToken[]
+  courses       Course[]          @relation("InstructorCourses")
+  enrollments   Enrollment[]
+  progress      LectureProgress[]
+  payments      Payment[]
+  reviews       Review[]
+}
+
+// We store a SHA-256 hash of the refresh token, never the token itself.
+// If the DB leaks, the hashes can't be used to log in.
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Course {
+  id                String      @id @default(uuid())
+  instructorId      String
+  title             String
+  slug              String      @unique
+  description       String
+  category          String
+  level             CourseLevel @default(BEGINNER)
+  priceInPaise      Int         @default(0)
+  thumbnailUrl      String?
+  thumbnailPublicId String?
+  isPublished       Boolean     @default(false)
+  avgRating         Decimal     @default(0) @db.Decimal(3, 2)
+  ratingCount       Int         @default(0)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  instructor  User         @relation("InstructorCourses", fields: [instructorId], references: [id], onDelete: Cascade)
+  sections    Section[]
+  enrollments Enrollment[]
+  payments    Payment[]
+  reviews     Review[]
+
+  @@index([instructorId])
+  @@index([isPublished, createdAt])
+  @@index([category])
+}
+
+model Section {
+  id       String @id @default(uuid())
+  courseId String
+  title    String
+  position Int
+
+  course   Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lectures Lecture[]
+
+  @@index([courseId, position])
+}
+
+model Lecture {
+  id            String      @id @default(uuid())
+  sectionId     String
+  title         String
+  type          LectureType
+  mediaUrl      String?
+  mediaPublicId String?
+  durationSec   Int         @default(0)
+  position      Int
+  isPreview     Boolean     @default(false)
+
+  section  Section           @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  progress LectureProgress[]
+
+  @@index([sectionId, position])
+}
+
+model Enrollment {
+  id         String   @id @default(uuid())
+  userId     String
+  courseId   String
+  enrolledAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  // One enrollment per student per course; also the index for "is this user enrolled?"
+  @@unique([userId, courseId])
+  @@index([courseId])
+}
+
+model LectureProgress {
+  userId      String
+  lectureId   String
+  completedAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lecture Lecture @relation(fields: [lectureId], references: [id], onDelete: Cascade)
+
+  @@id([userId, lectureId])
+  @@index([lectureId])
+}
+
+model Payment {
+  id                String        @id @default(uuid())
+  userId            String
+  courseId          String
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?
+  amountInPaise     Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(CREATED)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // Restrict: a course that has payment records can't be hard-deleted.
+  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([courseId, status])
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  courseId  String
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, courseId])
+  @@index([courseId, createdAt])
 }

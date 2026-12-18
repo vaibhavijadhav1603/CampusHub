@@ -75,11 +75,13 @@ Thumbnails, videos and PDFs are stored in **MinIO**, an S3-compatible storage se
 - Limits: images 5 MB (jpg/png/webp), videos 200 MB (mp4/webm/mov), PDFs 20 MB.
 - To use real AWS S3 instead, change the `S3_*` values in `server/.env`. No code changes are needed.
 
-### Optional: payments
+### Payments: demo mode or Razorpay
 
-Without Razorpay keys, "Buy" shows a clear "not configured" message. Free courses work fully.
+**Demo mode (default, no account needed).** With no Razorpay keys set, "Buy" opens a built-in **demo checkout** and no real money moves. The server still creates the order, a local demo gateway signs the payment with HMAC-SHA256, and the normal `/payments/verify` endpoint checks the signature and enrolls the student. Demo mode is never enabled when `NODE_ENV=production`.
 
-**Razorpay:** go to [dashboard.razorpay.com](https://dashboard.razorpay.com), switch to **Test Mode**, then API Keys. Put the keys in `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in `server/.env` and restart `npm run dev`. Pay with test card `4111 1111 1111 1111`, any future expiry, any CVV. You can also use test UPI `success@razorpay`.
+Each seeded student still has one course they haven't bought. For example, log in as `priya@campushub.dev` and buy _System Design for Interviews_.
+
+**Real Razorpay (test mode):** go to [dashboard.razorpay.com](https://dashboard.razorpay.com), switch to **Test Mode**, then API Keys. Put the keys in `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in `server/.env` and restart `npm run dev`. Pay with test card `4111 1111 1111 1111`, any future expiry, any CVV. You can also use test UPI `success@razorpay`.
 
 > **Ports:** Postgres 5433 (not 5432, so it doesn't clash with a Postgres installed locally), MinIO API 9000, MinIO console 9001.
 
@@ -266,6 +268,7 @@ Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": 
 | GET            | `/me/enrollments`              | Logged in                | My courses with progress %                                                |
 | POST / DELETE  | `/lectures/:id/complete`       | Enrolled                 | Mark / unmark a lecture complete                                          |
 | POST           | `/payments/create-order`       | Student                  | Create a Razorpay order (price from DB)                                   |
+| POST           | `/payments/demo/pay`           | Logged in (demo mode)    | Demo gateway: returns a signed payment response for an order              |
 | POST           | `/payments/verify`             | Logged in                | Verify the signature → PAID + enroll                                      |
 | POST           | `/payments/webhook`            | Razorpay (signed)        | `payment.captured` / `payment.failed`                                     |
 | GET            | `/courses/:id/reviews`         | Public                   | Paginated reviews + rating breakdown + my review                          |

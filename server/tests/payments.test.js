@@ -4,6 +4,9 @@ const crypto = require('crypto');
 const mockOrdersCreate = jest.fn();
 jest.mock('../src/config/razorpay', () => ({
   getRazorpay: () => ({ orders: { create: mockOrdersCreate } }),
+  isDemoPayments: false,
+  paymentKeyId: process.env.RAZORPAY_KEY_ID,
+  paymentKeySecret: process.env.RAZORPAY_KEY_SECRET,
 }));
 
 const { app, prisma, request, resetDb, createUser, createCourse } = require('./helpers');

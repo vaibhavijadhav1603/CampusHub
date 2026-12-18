@@ -29,6 +29,16 @@ router.post('/verify', authenticate, validate({ body: verifyBody }), async (req,
   res.json({ success: true, data: await service.verifyPayment(req.user.id, req.body) });
 });
 
+// Demo mode only (no Razorpay keys): simulates a successful checkout.
+router.post(
+  '/demo/pay',
+  authenticate,
+  validate({ body: z.object({ orderId: z.string().min(1).max(100) }) }),
+  async (req, res) => {
+    res.json({ success: true, data: await service.demoPay(req.user.id, req.body.orderId) });
+  }
+);
+
 // Mounted separately in app.js BEFORE express.json(): the signature is computed
 // over the exact raw bytes, so the body must not be parsed and re-serialised first.
 const webhookRouter = express.Router();

@@ -1,6 +1,12 @@
+const crypto = require('crypto');
 const prisma = require('../../config/prisma');
 const env = require('../../config/env');
-const { getRazorpay } = require('../../config/razorpay');
+const {
+  getRazorpay,
+  isDemoPayments,
+  paymentKeySecret,
+  paymentKeyId,
+} = require('../../config/razorpay');
 const ApiError = require('../../utils/ApiError');
 const { hmacSha256Hex, safeEqual } = require('../../utils/signature');
 
@@ -39,7 +45,8 @@ async function createOrder(courseId, userId) {
     orderId: order.id,
     amountInPaise: order.amount,
     currency: order.currency,
-    keyId: env.RAZORPAY_KEY_ID, // the key id is public; the secret never leaves the server
+    keyId: paymentKeyId, // the key id is public; the secret never leaves the server
+    mode: isDemoPayments ? 'demo' : 'razorpay',
     courseTitle: course.title,
   };
 }
@@ -80,10 +87,7 @@ async function verifyPayment(
   });
   if (!payment || payment.userId !== userId) throw new ApiError(404, 'Order not found');
 
-  const expected = hmacSha256Hex(
-    env.RAZORPAY_KEY_SECRET,
-    `${razorpay_order_id}|${razorpay_payment_id}`
-  );
+  const expected = hmacSha256Hex(paymentKeySecret, `${razorpay_order_id}|${razorpay_payment_id}`);
 
   if (!safeEqual(expected, razorpay_signature)) {
     await prisma.payment.updateMany({
@@ -139,4 +143,22 @@ async function handleWebhook(rawBody, signature) {
   return { handled: false };
 }
 
-module.exports = { createOrder, verifyPayment, handleWebhook, fulfillPayment };
+// DEMO MODE ONLY: plays the part of Razorpay's checkout. It returns exactly what
+// Razorpay would hand the browser after a successful payment (order id, payment id
+// and an HMAC signature), and the browser then calls /payments/verify as usual.
+async function demoPay(userId, orderId) {
+  if (!isDemoPayments) throw new ApiError(404, 'Demo payments are disabled');
+
+  const payment = await prisma.payment.findUnique({ where: { razorpayOrderId: orderId } });
+  if (!payment || payment.userId !== userId) throw new ApiError(404, 'Order not found');
+  if (payment.status !== 'CREATED') throw new ApiError(409, 'This order is already closed');
+
+  const paymentId = `pay_demo_${crypto.randomBytes(7).toString('hex')}`;
+  return {
+    razorpay_order_id: orderId,
+    razorpay_payment_id: paymentId,
+    razorpay_signature: hmacSha256Hex(paymentKeySecret, `${orderId}|${paymentId}`),
+  };
+}
+
+module.exports = { createOrder, verifyPayment, handleWebhook, fulfillPayment, demoPay };

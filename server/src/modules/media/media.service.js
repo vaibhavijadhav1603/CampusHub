@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const { createPresignedPost } = require('@aws-sdk/s3-presigned-post');
 const env = require('../../config/env');
-const { s3, publicUrl, ensureBucket } = require('../../config/storage');
+const { s3, signer, publicUrl, presignGet, ensureBucket } = require('../../config/storage');
 const ApiError = require('../../utils/ApiError');
 
 const MB = 1024 * 1024;
@@ -43,7 +43,7 @@ async function createUploadUrl(userId, { kind, fileName, contentType, size }) {
   const key = `${kind}/${userId}/${crypto.randomUUID()}.${ext}`;
 
   await ensureBucket();
-  const { url, fields } = await createPresignedPost(s3, {
+  const { url, fields } = await createPresignedPost(signer, {
     Bucket: env.S3_BUCKET,
     Key: key,
     Fields: { 'Content-Type': contentType },
@@ -77,4 +77,12 @@ async function deleteFile(key) {
   }
 }
 
-module.exports = { UPLOAD_RULES, createUploadUrl, assertOwnFolder, deleteFile };
+// URL the browser should use to load a lecture's file. Uploaded files are private, so
+// they get a short-lived signed link. Pasted external URLs (mediaKey is null) are
+// returned as-is: they live outside our storage and we can't protect them.
+async function lectureMediaUrl(lecture) {
+  if (lecture.mediaKey) return presignGet(lecture.mediaKey);
+  return lecture.mediaUrl;
+}
+
+module.exports = { UPLOAD_RULES, createUploadUrl, assertOwnFolder, deleteFile, lectureMediaUrl };

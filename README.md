@@ -71,6 +71,7 @@ Open **http://localhost:5173**.
 
 Thumbnails, videos and PDFs are stored in **MinIO**, an S3-compatible storage server that `docker compose` starts next to Postgres. Uploads work out of the box.
 
+- Thumbnails are public. Lecture videos and PDFs are **private** and only load through signed, expiring links from the API.
 - Browse stored files in the MinIO console at **http://localhost:9001** (user `campushub`, password `campushub-secret`).
 - Limits: images 5 MB (jpg/png/webp), videos 200 MB (mp4/webm/mov), PDFs 20 MB.
 - To use real AWS S3 instead, change the `S3_*` values in `server/.env`. No code changes are needed.
@@ -252,7 +253,7 @@ Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": 
 | POST           | `/auth/logout`                 | Cookie                   | Revokes the refresh token                                                 |
 | GET            | `/auth/me`                     | Logged in                | Current user                                                              |
 | GET            | `/courses`                     | Public                   | Catalog: `search, category, level, minPrice, maxPrice, sort, page, limit` |
-| GET            | `/courses/:slug`               | Public (+ optional auth) | Course detail; media URLs only if preview or enrolled                     |
+| GET            | `/courses/:slug`               | Public (+ optional auth) | Course detail; signed media URLs only if preview or enrolled              |
 | POST           | `/courses`                     | Instructor               | Create a draft course                                                     |
 | GET            | `/courses/:id/manage`          | Owner                    | Full course for the editor                                                |
 | PATCH / DELETE | `/courses/:id`                 | Owner                    | Update / delete (delete blocked if students are enrolled)                 |
@@ -292,6 +293,7 @@ Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": 
 - **The webhook uses the raw body.** The HMAC is computed over the exact bytes Razorpay sent, so the webhook route is mounted before `express.json()`. Signatures are compared with `crypto.timingSafeEqual` to avoid timing attacks.
 - **Rating recompute is transactional and row-locked.** `SELECT ... FOR UPDATE` on the course makes concurrent reviews take turns, so `avgRating` always matches the reviews table. There's a test that posts 4 reviews at once to prove it.
 - **Uploads go directly from the browser to storage with a presigned POST.** Large videos never pass through the API. The server signs a policy that pins the exact object key (a random UUID inside the instructor's own folder), the maximum size (`content-length-range`) and the `Content-Type`. **MinIO itself rejects** anything that breaks the policy, and the tests prove this with real uploads.
+- **Paid lecture files are private.** Only thumbnails are publicly readable. Videos and PDFs can only be loaded through **presigned GET URLs** (signed, valid for 3 hours) that the API generates per request, and only for viewers allowed to watch: enrolled students, the owner, admins, or anyone for free-preview lectures. Hiding the URL in the API isn't enough: a public bucket would let anyone with a shared link watch for free. (Pasted external URLs can't be protected this way, because they live outside our storage.)
 - **MinIO instead of a cloud media service.** It speaks the Amazon S3 API, so the code uses the official AWS SDK. It needs no account, runs in Docker, and moving to real S3 later only means changing env values.
 - **Express 5.** Async route errors are forwarded to the error handler automatically, so there's no `try/catch` or `asyncHandler` wrapper in every route.
 - **Tests hit a real Postgres** (`campushub_test`) instead of mocks, so constraints, transactions and raw SQL are actually exercised. Uploads go to a real MinIO test bucket. Only Razorpay is mocked.

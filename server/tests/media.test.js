@@ -1,5 +1,14 @@
 // These tests talk to the real MinIO container from docker-compose (bucket: campushub-test).
+const { HeadObjectCommand } = require('@aws-sdk/client-s3');
+const { s3 } = require('../src/config/storage');
 const { app, prisma, request, resetDb, createUser, createCourse } = require('./helpers');
+
+// Asks storage directly whether a file exists (lecture files aren't publicly readable).
+const fileExists = (key) =>
+  s3
+    .send(new HeadObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key }))
+    .then(() => true)
+    .catch(() => false);
 
 beforeEach(resetDb);
 afterAll(() => prisma.$disconnect());
@@ -128,7 +137,73 @@ describe('media ownership and cleanup', () => {
       .set(instructor.auth)
       .send({ mediaUrl: second.fileUrl, mediaKey: second.key });
 
-    expect((await fetch(first.fileUrl)).status).toBe(404);
-    expect((await fetch(second.fileUrl)).status).toBe(200);
+    expect(await fileExists(first.key)).toBe(false);
+    expect(await fileExists(second.key)).toBe(true);
+  });
+});
+
+describe('private lecture media', () => {
+  async function courseWithUploadedVideo() {
+    const instructor = await createUser('INSTRUCTOR');
+    const course = await createCourse(instructor.id, {}, 0);
+    const upload = (
+      await getUploadUrl(instructor, {
+        kind: 'video',
+        fileName: 'l1.mp4',
+        contentType: 'video/mp4',
+      })
+    ).body.data;
+    await uploadToStorage(upload, Buffer.from('fake-video-bytes'));
+
+    // Lecture 1 is a free preview, lecture 2 is paid content (same file, for simplicity).
+    for (const isPreview of [true, false]) {
+      await request(app)
+        .post(`/api/v1/sections/${course.sections[0].id}/lectures`)
+        .set(instructor.auth)
+        .send({
+          title: isPreview ? 'Preview' : 'Paid',
+          type: 'VIDEO',
+          mediaUrl: upload.fileUrl,
+          mediaKey: upload.key,
+          isPreview,
+        });
+    }
+    return { course, upload };
+  }
+
+  it('blocks direct access to a lecture file without a signature', async () => {
+    const { upload } = await courseWithUploadedVideo();
+    const res = await fetch(upload.fileUrl);
+    expect(res.status).toBe(403);
+  });
+
+  it('gives enrolled students a signed, expiring URL that works', async () => {
+    const { course } = await courseWithUploadedVideo();
+    const student = await createUser();
+    await prisma.enrollment.create({ data: { userId: student.id, courseId: course.id } });
+
+    const res = await request(app).get(`/api/v1/courses/${course.slug}`).set(student.auth);
+    const paid = res.body.data.sections[0].lectures.find((l) => l.title === 'Paid');
+
+    expect(paid.mediaUrl).toMatch(/X-Amz-Signature=/);
+    expect(paid.mediaUrl).toMatch(/X-Amz-Expires=10800/);
+    const file = await fetch(paid.mediaUrl);
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe('fake-video-bytes');
+  });
+
+  it('visitors get a signed URL for the preview only, and a tampered link fails', async () => {
+    const { course } = await courseWithUploadedVideo();
+    const res = await request(app).get(`/api/v1/courses/${course.slug}`);
+    const [preview, paid] = res.body.data.sections[0].lectures;
+
+    expect(paid.mediaUrl).toBeNull();
+    expect((await fetch(preview.mediaUrl)).status).toBe(200);
+
+    const tampered = preview.mediaUrl.replace(
+      /X-Amz-Signature=[0-9a-f]+/,
+      'X-Amz-Signature=' + '0'.repeat(64)
+    );
+    expect((await fetch(tampered)).status).toBe(403);
   });
 });

@@ -100,24 +100,30 @@ async function getCourseBySlug(slug, viewer) {
 
   let lectureCount = 0;
   let totalDurationSec = 0;
-  const sections = course.sections.map((section) => ({
-    id: section.id,
-    title: section.title,
-    position: section.position,
-    lectures: section.lectures.map((lecture) => {
-      lectureCount += 1;
-      totalDurationSec += lecture.durationSec;
-      return {
-        id: lecture.id,
-        title: lecture.title,
-        type: lecture.type,
-        durationSec: lecture.durationSec,
-        position: lecture.position,
-        isPreview: lecture.isPreview,
-        mediaUrl: fullAccess || lecture.isPreview ? lecture.mediaUrl : null,
-      };
-    }),
-  }));
+  const sections = await Promise.all(
+    course.sections.map(async (section) => ({
+      id: section.id,
+      title: section.title,
+      position: section.position,
+      lectures: await Promise.all(
+        section.lectures.map(async (lecture) => {
+          lectureCount += 1;
+          totalDurationSec += lecture.durationSec;
+          const canWatch = fullAccess || lecture.isPreview;
+          return {
+            id: lecture.id,
+            title: lecture.title,
+            type: lecture.type,
+            durationSec: lecture.durationSec,
+            position: lecture.position,
+            isPreview: lecture.isPreview,
+            // A signed, expiring link - only for people allowed to watch this lecture.
+            mediaUrl: canWatch ? await media.lectureMediaUrl(lecture) : null,
+          };
+        })
+      ),
+    }))
+  );
 
   // eslint-disable-next-line no-unused-vars
   const { thumbnailKey, ...publicFields } = course;

@@ -89,7 +89,10 @@ model Course {
   reviews     Review[]
 
   @@index([instructorId])
+  // Catalog queries always filter isPublished = true, then sort by one of these.
   @@index([isPublished, createdAt])
+  @@index([isPublished, avgRating])
+  @@index([isPublished, priceInPaise])
   @@index([category])
 }
 

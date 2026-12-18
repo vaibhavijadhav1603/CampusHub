@@ -24,8 +24,7 @@ export default function RevenueChart({ data }) {
                 style={{ height: `${height}%`, minHeight: d.revenueInPaise ? 4 : 0 }}
               />
               <div className="pointer-events-none absolute bottom-full mb-1 hidden whitespace-nowrap rounded-md bg-gray-900 px-2 py-1 text-xs text-white shadow group-hover:block">
-                {monthLabel(d.month)}:{' '}
-                {formatPrice(d.revenueInPaise) === 'Free' ? '₹0' : formatPrice(d.revenueInPaise)} ·{' '}
+                {monthLabel(d.month)}: {d.revenueInPaise ? formatPrice(d.revenueInPaise) : '₹0'} ·{' '}
                 {d.sales} sale{d.sales === 1 ? '' : 's'}
               </div>
             </div>
@@ -53,7 +52,7 @@ export default function RevenueChart({ data }) {
           {data.map((d) => (
             <tr key={d.month}>
               <td>{monthLabel(d.month)}</td>
-              <td>{formatPrice(d.revenueInPaise)}</td>
+              <td>{d.revenueInPaise ? formatPrice(d.revenueInPaise) : '₹0'}</td>
               <td>{d.sales}</td>
             </tr>
           ))}

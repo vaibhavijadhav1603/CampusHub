@@ -10,7 +10,9 @@ require('dotenv').config({ path: path.resolve(__dirname, '../..', envFile), quie
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(5000),
-  CLIENT_URL: z.url().default('http://localhost:5173'),
+  // Comma-separated list of allowed frontend origins (CORS whitelist).
+  CLIENT_URL: z.string().default('http://localhost:5173'),
+  LOG_QUERIES: z.stringbool().default(false),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
 
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),

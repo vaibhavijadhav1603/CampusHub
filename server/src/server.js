@@ -15,5 +15,8 @@ async function shutdown(signal) {
   });
 }
 
+// Log anything that slipped past the error handler instead of failing silently.
+process.on('unhandledRejection', (reason) => console.error('Unhandled rejection:', reason));
+
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

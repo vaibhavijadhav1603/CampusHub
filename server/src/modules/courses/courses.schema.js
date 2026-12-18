@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { CATEGORIES, LEVELS } = require('../../utils/constants');
+const { safeText } = require('../../utils/zod');
 
 const uuid = z.uuid('Invalid id');
 const idParams = z.object({ id: uuid });
@@ -29,8 +30,8 @@ const price = z
   .refine((p) => p === 0 || p >= 100, 'Paid courses must cost at least ₹1');
 
 const courseBody = z.object({
-  title: z.string().trim().min(5, 'Title must be at least 5 characters').max(120),
-  description: z.string().trim().min(20, 'Description must be at least 20 characters').max(5000),
+  title: safeText(5, 120, 'Title'),
+  description: safeText(20, 5000, 'Description'),
   category: z.enum(CATEGORIES),
   level: z.enum(LEVELS).default('BEGINNER'),
   priceInPaise: price.default(0),
@@ -46,15 +47,15 @@ const updateCourseBody = courseBody
 const publishBody = z.object({ isPublished: z.boolean().default(true) });
 
 const sectionBody = z.object({
-  title: z.string().trim().min(2).max(120),
+  title: safeText(2, 120, 'Title'),
 });
 const updateSectionBody = z.object({
-  title: z.string().trim().min(2).max(120).optional(),
+  title: safeText(2, 120, 'Title').optional(),
   position: z.number().int().min(1).optional(),
 });
 
 const lectureBody = z.object({
-  title: z.string().trim().min(2).max(160),
+  title: safeText(2, 160, 'Title'),
   type: z.enum(['VIDEO', 'PDF']),
   mediaUrl: z.url().nullable().optional(),
   mediaPublicId: z.string().max(255).nullable().optional(),

@@ -3,6 +3,7 @@ const { z } = require('zod');
 const { authenticate, optionalAuth } = require('../../middleware/auth');
 const validate = require('../../middleware/validate');
 const service = require('./reviews.service');
+const { safeText } = require('../../utils/zod');
 
 const router = Router();
 
@@ -13,7 +14,7 @@ const listQuery = z.object({
 });
 const reviewBody = z.object({
   rating: z.number().int().min(1, 'Rating must be 1-5').max(5, 'Rating must be 1-5'),
-  comment: z.string().trim().max(2000).optional().nullable(),
+  comment: safeText(0, 2000, 'Comment').optional().nullable(),
 });
 const updateBody = reviewBody
   .partial()

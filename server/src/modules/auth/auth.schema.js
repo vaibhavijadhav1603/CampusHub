@@ -1,9 +1,10 @@
 const { z } = require('zod');
+const { safeText } = require('../../utils/zod');
 
 const email = z.email('Enter a valid email').trim().toLowerCase();
 
 const registerSchema = z.object({
-  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
+  name: safeText(2, 60, 'Name'),
   email,
   password: z
     .string()

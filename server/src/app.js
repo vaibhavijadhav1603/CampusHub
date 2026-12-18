@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const cookieParser = require('cookie-parser');
 const morgan = require('morgan');
 
@@ -15,12 +16,26 @@ const mediaRoutes = require('./modules/media/media.routes');
 const instructorRoutes = require('./modules/instructor/instructor.routes');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
+const { apiLimiter } = require('./middleware/rateLimit');
 
 // app.js only *builds* the app; server.js starts listening.
 // This lets Supertest import the app in tests without opening a port.
 const app = express();
 
-app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+const allowedOrigins = env.CLIENT_URL.split(',').map((o) => o.trim());
+
+// Security headers (X-Content-Type-Options, Strict-Transport-Security, etc.)
+// and no "X-Powered-By: Express" header telling attackers what we run.
+app.use(helmet());
+app.use(
+  cors({
+    // Only our own frontend may call the API from a browser, with cookies.
+    // Requests with no Origin (curl, Razorpay webhooks) aren't browser CORS requests.
+    origin: (origin, cb) => cb(null, !origin || allowedOrigins.includes(origin)),
+    credentials: true,
+  })
+);
+app.use('/api', apiLimiter);
 // Webhook needs the raw body for signature checks, so it goes before express.json().
 app.use('/api/v1/payments/webhook', webhookRoutes);
 app.use(express.json({ limit: '1mb' }));

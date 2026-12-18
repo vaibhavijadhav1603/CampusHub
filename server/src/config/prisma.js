@@ -1,7 +1,12 @@
 const { PrismaClient } = require('@prisma/client');
+const env = require('./env');
 
 // One shared client for the whole app. Each PrismaClient opens its own
 // connection pool, so creating one per request would exhaust Postgres.
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  // LOG_QUERIES=true prints every SQL query: handy for spotting N+1 problems
+  // (a page that fires one query per row instead of one query in total).
+  log: env.LOG_QUERIES ? ['query', 'warn', 'error'] : ['warn', 'error'],
+});
 
 module.exports = prisma;

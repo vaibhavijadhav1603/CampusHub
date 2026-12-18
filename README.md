@@ -1,91 +1,325 @@
 # CampusHub
 
-An edtech platform where instructors publish courses and students buy, watch and review them.
+A full-stack edtech platform. Instructors create and sell video/PDF courses, and students buy them with Razorpay, watch lectures, track progress and leave reviews. An admin can moderate courses.
 
-> Work in progress. Built phase by phase as a learning project.
+Built with **React 18 · Express 5 · PostgreSQL · Prisma · Razorpay · Cloudinary**. It runs entirely on localhost.
+
+---
+
+## Features
+
+**Students**
+
+- Browse the catalog with search, category, level and price filters, sorting and pagination
+- Enroll in free courses instantly, or buy paid courses with Razorpay (test mode)
+- Course player with a curriculum sidebar, video/PDF lectures, "mark complete" and a progress bar
+- My Learning page with progress % for every enrolled course
+- Rate and review courses they're enrolled in (one review each, editable)
+
+**Instructors**
+
+- Four-step course wizard: details → thumbnail → sections & lectures → publish
+- Direct-to-Cloudinary uploads with a progress bar (signed, so the API secret stays on the server)
+- Dashboard with revenue, student count, average rating and a 6-month revenue chart
+
+**Admins**
+
+- Platform stats, a searchable users table, a courses table with one-click unpublish
+
+**Engineering**
+
+- JWT access tokens (15 min, kept in memory) and **rotating refresh tokens** in an httpOnly cookie, with reuse detection
+- Server-side Razorpay signature verification, plus an **idempotent** webhook
+- Ratings recomputed **inside a transaction with a row lock**, so concurrent reviews can't produce a wrong average
+- Zod validation, a central error handler, helmet, a CORS whitelist and rate limiting
+- **60 Jest + Supertest tests** against a real (separate) Postgres test database
 
 ## Tech stack
 
-- **Frontend:** React 18, Vite, React Router v6, TanStack Query, Axios, Tailwind CSS
-- **Backend:** Node.js, Express 5, Zod
-- **Database:** PostgreSQL (Docker) with Prisma ORM
-- **Auth:** JWT access + refresh tokens (httpOnly cookie), bcrypt
-- **Payments:** Razorpay (test mode)
-- **Media:** Cloudinary signed uploads
-- **Testing:** Jest + Supertest
+| Layer    | Choice                                                                                   |
+| -------- | ---------------------------------------------------------------------------------------- |
+| Frontend | React 18, Vite, React Router v6, TanStack Query, Axios, Tailwind CSS v4, react-hot-toast |
+| Backend  | Node.js 20+, Express 5, Zod                                                              |
+| Database | PostgreSQL 16 (Docker), Prisma ORM 6 with migrations                                     |
+| Auth     | JWT + rotating refresh tokens (httpOnly cookie), bcrypt                                  |
+| Payments | Razorpay Orders API + Checkout.js + webhook (test mode)                                  |
+| Media    | Cloudinary signed direct uploads                                                         |
+| Testing  | Jest, Supertest                                                                          |
+
+---
+
+## Local setup
+
+**Requirements:** Node.js 20+, Docker Desktop (running)
+
+```bash
+npm run setup   # installs packages, creates .env files, starts Postgres, migrates, seeds
+npm run dev     # starts API (localhost:5000) and React app (localhost:5173) together
+```
+
+Open **http://localhost:5173**.
+
+### Demo accounts (password for all: `Password@123`)
+
+| Role       | Email                                               |
+| ---------- | --------------------------------------------------- |
+| Admin      | admin@campushub.dev                                 |
+| Instructor | ananya@campushub.dev, rahul@campushub.dev           |
+| Student    | priya@, arjun@, sneha@, karan@, meera@campushub.dev |
+
+### Optional: payments and uploads
+
+The app runs without these keys. Without them, "Buy" and "Upload" show a clear error, and you can still paste media URLs in the course wizard.
+
+1. **Razorpay:** go to [dashboard.razorpay.com](https://dashboard.razorpay.com), switch to **Test Mode**, then API Keys. Put the keys in `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` in `server/.env`. Pay with test card `4111 1111 1111 1111`, any future expiry, any CVV. You can also use test UPI `success@razorpay`.
+2. **Cloudinary:** go to [console.cloudinary.com](https://console.cloudinary.com), then Settings, then API Keys. Fill in `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`.
+
+Restart `npm run dev` after editing `.env`.
+
+> **Port note:** Postgres is published on host port **5433** (not 5432), so it doesn't clash with a Postgres installed locally.
+
+### Scripts (run from the repo root)
+
+| Command                           | What it does                                                   |
+| --------------------------------- | -------------------------------------------------------------- |
+| `npm run setup`                   | First-time setup (see above)                                   |
+| `npm run dev`                     | API + client with hot reload                                   |
+| `npm test`                        | Backend test suite (uses the `campushub_test` database)        |
+| `npm run lint` / `npm run format` | ESLint / Prettier                                              |
+| `npm run db:up` / `db:down`       | Start / stop the Postgres container                            |
+| `npm run db:migrate`              | Create and apply a new migration after editing `schema.prisma` |
+| `npm run db:seed`                 | Wipe the database and reload the demo data                     |
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[React app<br/>TanStack Query + Axios]
+        RZP[Razorpay Checkout.js]
+    end
+
+    subgraph "Express API (localhost:5000)"
+        MW[helmet · CORS · rate limit<br/>auth · requireRole · Zod validate]
+        R[routes → controllers → services]
+        EH[central error handler]
+    end
+
+    DB[(PostgreSQL<br/>via Prisma)]
+    CLD[(Cloudinary)]
+    RZPAPI[Razorpay API]
+
+    UI -- "/api/v1 (Vite proxy)" --> MW --> R --> DB
+    R --> EH
+    UI -- "1. get upload signature" --> R
+    UI -- "2. upload file directly" --> CLD
+    UI --> RZP --> RZPAPI
+    R -- "create order" --> RZPAPI
+    RZPAPI -. "webhook (signed)" .-> R
+```
+
+Each backend feature lives in `server/src/modules/<feature>/` and follows **routes → controller → service**:
+
+- **routes:** URL, middleware chain and Zod schemas
+- **controller:** reads `req`, calls the service, writes `res`. No business logic.
+- **service:** business rules and database access. Easy to unit-test and reuse.
+
+### Payment flow
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant A as API
+    participant R as Razorpay
+    participant D as DB
+
+    B->>A: POST /payments/create-order { courseId }
+    A->>D: read price (never trust the client)
+    A->>R: orders.create(amount)
+    A->>D: Payment(status=CREATED)
+    A-->>B: orderId, amount, keyId
+    B->>R: Checkout.js - student pays
+    R-->>B: order_id, payment_id, signature
+    B->>A: POST /payments/verify
+    A->>A: HMAC-SHA256(order_id|payment_id, key_secret)<br/>timingSafeEqual
+    A->>D: transaction: Payment→PAID + Enrollment (ON CONFLICT DO NOTHING)
+    R-->>A: webhook payment.captured (backup path, same idempotent function)
+```
+
+### Auth flow
+
+1. Login returns an **access token** (JWT, 15 min) in the JSON body. The client keeps it **in memory only**. The response also sets a **refresh token** (random 64 bytes) as an `httpOnly; SameSite=Strict` cookie scoped to `/api/v1/auth`.
+2. The DB stores only the **SHA-256 hash** of the refresh token.
+3. When an API call returns 401, the Axios interceptor calls `/auth/refresh` once and retries the call. Concurrent 401s share one refresh request.
+4. Each refresh **revokes the old token and issues a new one** (rotation). If a revoked token is ever used again, every session for that user is revoked (reuse detection).
+
+## Database (ER diagram)
+
+```mermaid
+erDiagram
+    User ||--o{ RefreshToken : has
+    User ||--o{ Course : teaches
+    User ||--o{ Enrollment : has
+    User ||--o{ Payment : makes
+    User ||--o{ Review : writes
+    User ||--o{ LectureProgress : tracks
+    Course ||--o{ Section : contains
+    Section ||--o{ Lecture : contains
+    Course ||--o{ Enrollment : has
+    Course ||--o{ Payment : for
+    Course ||--o{ Review : receives
+    Lecture ||--o{ LectureProgress : completed_in
+
+    User {
+        uuid id PK
+        string email UK
+        string passwordHash
+        enum role "STUDENT|INSTRUCTOR|ADMIN"
+    }
+    Course {
+        uuid id PK
+        uuid instructorId FK
+        string slug UK
+        int priceInPaise
+        bool isPublished
+        decimal avgRating
+        int ratingCount
+    }
+    Section {
+        uuid id PK
+        uuid courseId FK
+        int position
+    }
+    Lecture {
+        uuid id PK
+        uuid sectionId FK
+        enum type "VIDEO|PDF"
+        string mediaUrl
+        bool isPreview
+    }
+    Enrollment {
+        uuid id PK
+        uuid userId FK
+        uuid courseId FK
+    }
+    Payment {
+        uuid id PK
+        string razorpayOrderId UK
+        int amountInPaise
+        enum status "CREATED|PAID|FAILED"
+    }
+    Review {
+        uuid id PK
+        int rating "1-5"
+        string comment
+    }
+    LectureProgress {
+        uuid userId PK
+        uuid lectureId PK
+    }
+    RefreshToken {
+        uuid id PK
+        string tokenHash UK
+        datetime expiresAt
+        datetime revokedAt
+    }
+```
+
+Unique constraints: `Enrollment(userId, courseId)` and `Review(userId, courseId)`. Indexes cover the catalog sorts (`isPublished + createdAt/avgRating/priceInPaise`), `Review(courseId, createdAt)` and `Payment(courseId, status)`.
+
+---
+
+## API reference
+
+Base URL: `http://localhost:5000/api/v1`. Errors always look like `{ "success": false, "message": "...", "errors"?: [{ field, message }] }`.
+
+| Method         | Endpoint                       | Access                   | Description                                                               |
+| -------------- | ------------------------------ | ------------------------ | ------------------------------------------------------------------------- |
+| GET            | `/health`                      | Public                   | API and DB status                                                         |
+| POST           | `/auth/register`               | Public                   | Sign up as STUDENT or INSTRUCTOR                                          |
+| POST           | `/auth/login`                  | Public                   | Returns access token, sets refresh cookie                                 |
+| POST           | `/auth/refresh`                | Cookie                   | Rotates the refresh token, returns a new access token                     |
+| POST           | `/auth/logout`                 | Cookie                   | Revokes the refresh token                                                 |
+| GET            | `/auth/me`                     | Logged in                | Current user                                                              |
+| GET            | `/courses`                     | Public                   | Catalog: `search, category, level, minPrice, maxPrice, sort, page, limit` |
+| GET            | `/courses/:slug`               | Public (+ optional auth) | Course detail; media URLs only if preview or enrolled                     |
+| POST           | `/courses`                     | Instructor               | Create a draft course                                                     |
+| GET            | `/courses/:id/manage`          | Owner                    | Full course for the editor                                                |
+| PATCH / DELETE | `/courses/:id`                 | Owner                    | Update / delete (delete blocked if students are enrolled)                 |
+| PATCH          | `/courses/:id/publish`         | Owner                    | Publish/unpublish (needs ≥1 lecture, all with media)                      |
+| POST           | `/courses/:id/sections`        | Owner                    | Add a section                                                             |
+| PATCH / DELETE | `/sections/:id`                | Owner                    | Rename / reorder / delete a section                                       |
+| POST           | `/sections/:id/lectures`       | Owner                    | Add a lecture                                                             |
+| PATCH / DELETE | `/lectures/:id`                | Owner                    | Update / delete a lecture (old media deleted from Cloudinary)             |
+| GET            | `/instructor/courses`          | Instructor               | My courses with enrollments and revenue                                   |
+| GET            | `/instructor/stats`            | Instructor               | Totals + 6-month revenue (SQL aggregates)                                 |
+| POST           | `/media/signature`             | Instructor               | Cloudinary upload signature (`kind`: thumbnail / video / pdf)             |
+| POST           | `/courses/:id/enroll`          | Student                  | Enroll in a free course                                                   |
+| GET            | `/me/enrollments`              | Logged in                | My courses with progress %                                                |
+| POST / DELETE  | `/lectures/:id/complete`       | Enrolled                 | Mark / unmark a lecture complete                                          |
+| POST           | `/payments/create-order`       | Student                  | Create a Razorpay order (price from DB)                                   |
+| POST           | `/payments/verify`             | Logged in                | Verify the signature → PAID + enroll                                      |
+| POST           | `/payments/webhook`            | Razorpay (signed)        | `payment.captured` / `payment.failed`                                     |
+| GET            | `/courses/:id/reviews`         | Public                   | Paginated reviews + rating breakdown + my review                          |
+| POST           | `/courses/:id/reviews`         | Enrolled                 | One review per student                                                    |
+| PATCH / DELETE | `/reviews/:id`                 | Author                   | Edit / delete my review                                                   |
+| GET            | `/admin/stats`                 | Admin                    | Platform totals                                                           |
+| GET            | `/admin/users`                 | Admin                    | Users (search, role filter, paginated)                                    |
+| GET            | `/admin/courses`               | Admin                    | All courses incl. unpublished                                             |
+| PATCH          | `/admin/courses/:id/unpublish` | Admin                    | Take a course down                                                        |
+
+---
+
+## Key engineering decisions
+
+- **Money is stored as integer paise.** `0.1 + 0.2 !== 0.3` in floating point, and integers can't drift. Razorpay also expects amounts in paise.
+- **The access token lives in memory and the refresh token in an httpOnly cookie.** An XSS script can't read the cookie. `SameSite=Strict` plus the narrow cookie path limits CSRF. The short access-token lifetime limits damage if a token leaks.
+- **Refresh tokens are opaque random strings, hashed in the DB.** A JWT can't be revoked before it expires, but a DB row can. Hashing means a DB leak doesn't hand out working tokens.
+- **Refresh-token rotation with reuse detection.** A stolen token stops working after one use. If the thief and the real user both use it, the server notices and logs everyone out.
+- **The price is read from the database, never from the client.** `create-order` ignores any amount the browser sends.
+- **Payment fulfilment is idempotent.** `/verify` and the webhook can both run, in any order and even at the same time. `updateMany ... WHERE status != PAID` plus `INSERT ... ON CONFLICT DO NOTHING` gives exactly one PAID payment and one enrollment.
+- **The webhook uses the raw body.** The HMAC is computed over the exact bytes Razorpay sent, so the webhook route is mounted before `express.json()`. Signatures are compared with `crypto.timingSafeEqual` to avoid timing attacks.
+- **Rating recompute is transactional and row-locked.** `SELECT ... FOR UPDATE` on the course makes concurrent reviews take turns, so `avgRating` always matches the reviews table. There's a test that posts 4 reviews at once to prove it.
+- **Uploads go directly from the browser to Cloudinary, with a signature.** Large videos never pass through the API. The server signs `folder` and `allowed_formats`, and each instructor can only attach files from their own folder.
+- **Express 5.** Async route errors are forwarded to the error handler automatically, so there's no `try/catch` or `asyncHandler` wrapper in every route.
+- **Tests hit a real Postgres** (`campushub_test`) instead of mocks, so constraints, transactions and raw SQL are actually exercised. Only external services (Razorpay) are mocked.
+- **No N+1 queries.** List endpoints use a constant number of queries, whatever the row count. Set `LOG_QUERIES=true` in `server/.env` to see the SQL.
 
 ## Project structure
 
 ```
 campushub-edtech/
-├── client/            # React app (Vite) - http://localhost:5173
-├── server/            # Express API     - http://localhost:5000
-│   ├── prisma/        # schema + migrations
+├── client/src/
+│   ├── api/            # axios instance (+ refresh interceptor) and API functions
+│   ├── components/     # CourseCard, Curriculum, BuyButton, FileUpload, ReviewsSection...
+│   ├── context/        # AuthContext
+│   ├── pages/          # Home, Catalog, CourseDetail, CoursePlayer, MyLearning, instructor/, admin/
+│   ├── routes/         # ProtectedRoute, RoleRoute
+│   └── utils/          # formatting, Razorpay script loader
+├── server/
+│   ├── prisma/         # schema.prisma, migrations, seed.js
 │   ├── src/
-│   │   ├── config/    # env validation, prisma client
-│   │   ├── middleware/
-│   │   ├── modules/   # one folder per feature: routes -> controller -> service
+│   │   ├── config/     # env (Zod-validated), prisma, cloudinary, razorpay
+│   │   ├── middleware/ # auth, requireRole, validate, rateLimit, errorHandler
+│   │   ├── modules/    # auth, courses, enrollments, payments, reviews, media, instructor, admin
 │   │   ├── utils/
-│   │   ├── app.js     # builds the express app (imported by tests)
-│   │   └── server.js  # starts listening
-│   └── tests/
-└── docker-compose.yml # local PostgreSQL
+│   │   ├── app.js      # builds the Express app (imported by tests)
+│   │   └── server.js   # starts listening
+│   └── tests/          # Jest + Supertest
+├── scripts/setup.js    # one-command local setup
+└── docker-compose.yml  # PostgreSQL 16
 ```
 
-## Local setup
+## Screenshots
 
-**Requirements:** Node.js 20+, Docker Desktop
+> Add screenshots to `docs/screenshots/` and they will show here.
 
-```bash
-# 1. Install dependencies (client + server, via npm workspaces)
-npm install
+| Catalog                                  | Course page                            | Course player                          |
+| ---------------------------------------- | -------------------------------------- | -------------------------------------- |
+| ![Catalog](docs/screenshots/catalog.png) | ![Course](docs/screenshots/course.png) | ![Player](docs/screenshots/player.png) |
 
-# 2. Create env files
-cp server/.env.example server/.env
-cp client/.env.example client/.env
-
-# 3. Start PostgreSQL (runs on host port 5433)
-docker compose up -d
-
-# 4. Run client + server together
-npm run dev
-```
-
-Check that it works:
-
-- API health: http://localhost:5000/api/v1/health
-- App: http://localhost:5173 (shows API and database status)
-
-## Scripts (run from the root folder)
-
-| Command                     | What it does                                       |
-| --------------------------- | -------------------------------------------------- |
-| `npm run dev`               | Starts server (nodemon) and client (Vite) together |
-| `npm test`                  | Runs backend tests                                 |
-| `npm run lint`              | Lints server and client                            |
-| `npm run format`            | Formats code with Prettier                         |
-| `npm run db:up` / `db:down` | Starts / stops the Postgres container              |
-
-## API
-
-| Method | Route            | Description             |
-| ------ | ---------------- | ----------------------- |
-| GET    | `/api/v1/health` | API and database status |
-
-_More endpoints are added in later phases._
-
-## Roadmap
-
-- [x] Phase 0 - Project setup
-- [ ] Phase 1 - Database schema & seed
-- [ ] Phase 2 - Auth backend
-- [ ] Phase 3 - Auth frontend
-- [ ] Phase 4 - Courses backend
-- [ ] Phase 5 - Cloudinary media
-- [ ] Phase 6 - Courses frontend
-- [ ] Phase 7 - Enrollment & course player
-- [ ] Phase 8 - Razorpay payments
-- [ ] Phase 9 - Ratings & reviews
-- [ ] Phase 10 - Dashboards
-- [ ] Phase 11 - Hardening
-- [ ] Phase 12 - Docs & demo
+| Instructor dashboard                         | Course wizard                          | Admin panel                          |
+| -------------------------------------------- | -------------------------------------- | ------------------------------------ |
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Wizard](docs/screenshots/wizard.png) | ![Admin](docs/screenshots/admin.png) |

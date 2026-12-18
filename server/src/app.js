@@ -7,6 +7,7 @@ const env = require('./config/env');
 const healthRoutes = require('./modules/health/health.routes');
 const authRoutes = require('./modules/auth/auth.routes');
 const courseRoutes = require('./modules/courses/courses.routes');
+const mediaRoutes = require('./modules/media/media.routes');
 const instructorRoutes = require('./modules/instructor/instructor.routes');
 const notFound = require('./middleware/notFound');
 const errorHandler = require('./middleware/errorHandler');
@@ -22,6 +23,7 @@ if (env.NODE_ENV === 'development') app.use(morgan('dev'));
 
 app.use('/api/v1/health', healthRoutes);
 app.use('/api/v1/auth', authRoutes);
+app.use('/api/v1/media', mediaRoutes);
 app.use('/api/v1/instructor', instructorRoutes);
 app.use('/api/v1', courseRoutes);
 

@@ -51,14 +51,14 @@ async function deleteSection(sectionId, userId) {
 
 async function createLecture(sectionId, userId, data) {
   await getOwnedSection(sectionId, userId);
-  media.assertOwnFolder(data.mediaPublicId);
+  media.assertOwnFolder(data.mediaPublicId, userId);
   const position = await nextPosition('lecture', { sectionId });
   return prisma.lecture.create({ data: { ...data, sectionId, position } });
 }
 
 async function updateLecture(lectureId, userId, data) {
   const existing = await getOwnedLecture(lectureId, userId);
-  media.assertOwnFolder(data.mediaPublicId);
+  media.assertOwnFolder(data.mediaPublicId, userId);
   const lecture = await prisma.lecture.update({ where: { id: lectureId }, data });
 
   // Media replaced -> delete the old file from Cloudinary.

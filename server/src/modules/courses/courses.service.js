@@ -148,6 +148,7 @@ async function getCourseForEditing(courseId, userId) {
 }
 
 async function createCourse(instructorId, data) {
+  media.assertOwnFolder(data.thumbnailPublicId, instructorId);
   const slug = await uniqueCourseSlug(data.title);
   const course = await prisma.course.create({ data: { ...data, slug, instructorId } });
   return serializeCourse(course);
@@ -155,6 +156,7 @@ async function createCourse(instructorId, data) {
 
 async function updateCourse(courseId, userId, data) {
   const existing = await getOwnedCourse(courseId, userId);
+  media.assertOwnFolder(data.thumbnailPublicId, userId);
   const course = await prisma.course.update({ where: { id: courseId }, data });
 
   // Thumbnail replaced -> delete the old image from Cloudinary (best effort).

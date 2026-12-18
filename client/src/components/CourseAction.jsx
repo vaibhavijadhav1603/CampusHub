@@ -1,10 +1,27 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { enrollInCourse } from '../api/enrollments';
+import { getErrorMessage } from '../api/axios';
 
-// The main call-to-action on the course page. Enroll/Buy are added in Phases 7 & 8.
+// The main call-to-action on the course page.
 export default function CourseAction({ course }) {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const enroll = useMutation({
+    mutationFn: () => enrollInCourse(course.id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['course', course.slug] });
+      queryClient.invalidateQueries({ queryKey: ['my-enrollments'] });
+      toast.success("You're enrolled! Happy learning.");
+      navigate(`/learn/${course.slug}`);
+    },
+    onError: (err) => toast.error(getErrorMessage(err)),
+  });
 
   if (course.isOwner) {
     return (
@@ -27,5 +44,19 @@ export default function CourseAction({ course }) {
       </Link>
     );
   }
-  return null;
+  if (user.role !== 'STUDENT') {
+    return <p className="text-sm text-gray-500">Log in with a student account to enroll.</p>;
+  }
+  if (course.priceInPaise === 0) {
+    return (
+      <button
+        className="btn-primary w-full"
+        disabled={enroll.isPending}
+        onClick={() => enroll.mutate()}
+      >
+        {enroll.isPending ? 'Enrolling...' : 'Enroll for free'}
+      </button>
+    );
+  }
+  return null; // paid courses: Buy button arrives in Phase 8
 }

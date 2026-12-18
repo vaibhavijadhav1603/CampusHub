@@ -8,6 +8,8 @@ import CourseDetail from './pages/CourseDetail';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import NotFound from './pages/NotFound';
+import MyLearning from './pages/MyLearning';
+import CoursePlayer from './pages/CoursePlayer';
 import InstructorDashboard from './pages/instructor/InstructorDashboard';
 import CourseEditor from './pages/instructor/CourseEditor';
 
@@ -22,6 +24,10 @@ export default function App() {
         <Route path="/register" element={<Register />} />
 
         <Route element={<ProtectedRoute />}>
+          <Route path="/learn/:slug" element={<CoursePlayer />} />
+          <Route element={<RoleRoute roles={['STUDENT']} />}>
+            <Route path="/my-learning" element={<MyLearning />} />
+          </Route>
           <Route element={<RoleRoute roles={['INSTRUCTOR']} />}>
             <Route path="/instructor" element={<InstructorDashboard />} />
             <Route path="/instructor/courses/new" element={<CourseEditor />} />

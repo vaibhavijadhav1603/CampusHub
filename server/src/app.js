@@ -7,6 +7,7 @@ const env = require('./config/env');
 const healthRoutes = require('./modules/health/health.routes');
 const authRoutes = require('./modules/auth/auth.routes');
 const courseRoutes = require('./modules/courses/courses.routes');
+const enrollmentRoutes = require('./modules/enrollments/enrollments.routes');
 const mediaRoutes = require('./modules/media/media.routes');
 const instructorRoutes = require('./modules/instructor/instructor.routes');
 const notFound = require('./middleware/notFound');
@@ -26,6 +27,7 @@ app.use('/api/v1/auth', authRoutes);
 app.use('/api/v1/media', mediaRoutes);
 app.use('/api/v1/instructor', instructorRoutes);
 app.use('/api/v1', courseRoutes);
+app.use('/api/v1', enrollmentRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

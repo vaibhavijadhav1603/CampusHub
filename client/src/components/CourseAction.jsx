@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { enrollInCourse } from '../api/enrollments';
 import { getErrorMessage } from '../api/axios';
+import BuyButton from './BuyButton';
 
 // The main call-to-action on the course page.
 export default function CourseAction({ course }) {
@@ -58,5 +59,5 @@ export default function CourseAction({ course }) {
       </button>
     );
   }
-  return null; // paid courses: Buy button arrives in Phase 8
+  return <BuyButton course={course} />;
 }

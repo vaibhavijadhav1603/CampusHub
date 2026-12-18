@@ -12,6 +12,7 @@ import MyLearning from './pages/MyLearning';
 import CoursePlayer from './pages/CoursePlayer';
 import InstructorDashboard from './pages/instructor/InstructorDashboard';
 import CourseEditor from './pages/instructor/CourseEditor';
+import AdminPanel from './pages/admin/AdminPanel';
 
 export default function App() {
   return (
@@ -32,6 +33,9 @@ export default function App() {
             <Route path="/instructor" element={<InstructorDashboard />} />
             <Route path="/instructor/courses/new" element={<CourseEditor />} />
             <Route path="/instructor/courses/:id/edit" element={<CourseEditor />} />
+          </Route>
+          <Route element={<RoleRoute roles={['ADMIN']} />}>
+            <Route path="/admin" element={<AdminPanel />} />
           </Route>
         </Route>
 

@@ -10,4 +10,8 @@ router.get('/courses', async (req, res) => {
   res.json({ success: true, data: await service.listMyCourses(req.user.id) });
 });
 
+router.get('/stats', async (req, res) => {
+  res.json({ success: true, data: await service.getStats(req.user.id) });
+});
+
 module.exports = router;

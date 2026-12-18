@@ -23,3 +23,4 @@ export const createLecture = (sectionId, body) =>
   api.post(`/sections/${sectionId}/lectures`, body).then(data);
 export const updateLecture = (id, body) => api.patch(`/lectures/${id}`, body).then(data);
 export const deleteLecture = (id) => api.delete(`/lectures/${id}`);
+export const fetchInstructorStats = () => api.get('/instructor/stats').then(data);

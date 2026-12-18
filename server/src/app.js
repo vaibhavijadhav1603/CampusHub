@@ -9,6 +9,7 @@ const authRoutes = require('./modules/auth/auth.routes');
 const courseRoutes = require('./modules/courses/courses.routes');
 const enrollmentRoutes = require('./modules/enrollments/enrollments.routes');
 const { paymentRoutes, webhookRoutes } = require('./modules/payments/payments.routes');
+const reviewRoutes = require('./modules/reviews/reviews.routes');
 const mediaRoutes = require('./modules/media/media.routes');
 const instructorRoutes = require('./modules/instructor/instructor.routes');
 const notFound = require('./middleware/notFound');
@@ -32,6 +33,7 @@ app.use('/api/v1/payments', paymentRoutes);
 app.use('/api/v1/instructor', instructorRoutes);
 app.use('/api/v1', courseRoutes);
 app.use('/api/v1', enrollmentRoutes);
+app.use('/api/v1', reviewRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
